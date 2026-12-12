@@ -4,6 +4,7 @@
   createApp({
     components: {
       InboundHallView: window.InboundHallView,
+      CharsetStatusBar: window.CharsetStatusBar,
       LedgerDeckView: window.LedgerDeckView,
       RejectGalleryView: window.RejectGalleryView,
       SegCatalogTreeView: window.SegCatalogTreeView,
@@ -76,6 +77,7 @@
         <p class="error" v-if="error">{{ error }}</p>
       </div>
       <div v-else class="main-layout">
+        <CharsetStatusBar :refresh-tick="refreshTick" />
         <nav class="tabs">
           <button :class="{active: tab==='inbound'}" @click="tab='inbound'">入站大厅</button>
           <button :class="{active: tab==='ledger'}" @click="tab='ledger'">落地册</button>
@@ -84,7 +86,7 @@
         </nav>
         <InboundHallView v-show="tab==='inbound'" :token-ready="!!profile" @ingested="onIngested" />
         <LedgerDeckView v-show="tab==='ledger'" :refresh-tick="refreshTick" />
-        <RejectGalleryView v-show="tab==='reject'" :refresh-tick="refreshTick" />
+        <RejectGalleryView v-show="tab==='reject'" :refresh-tick="refreshTick" @ingested="onIngested" />
         <SegCatalogTreeView v-show="tab==='catalog'" />
       </div>
     </div>

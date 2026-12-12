@@ -10,7 +10,7 @@ H3_AXIS = "拒展示 vs 替换符廊"
 
 
 def wired() -> bool:
-    return False
+    return True
 
 
 def fault_card() -> dict:

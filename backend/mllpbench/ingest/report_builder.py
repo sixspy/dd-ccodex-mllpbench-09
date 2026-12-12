@@ -29,3 +29,6 @@ for idx in range(55):
     REPORT_FOOTNOTES.append(
         f"报告脚注 {idx + 1}：MLLP 帧必须先于 HL7 段扫描完成边界判定。"
     )
+REPORT_FOOTNOTES.append(
+    "utf8_mid_break 表示患者姓名字段的多字节 UTF-8 在帧界被劈开，须按整机口径单一路径处置。"
+)

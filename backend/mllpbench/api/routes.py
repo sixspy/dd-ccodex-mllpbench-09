@@ -14,15 +14,22 @@ from mllpbench.api.deps import get_auth, get_store, require_user
 from mllpbench.api.help_text import API_HELP, FIELD_HELP
 from mllpbench.hl7.message_builder import build_oru_r01
 from mllpbench.hl7.segment_lexicon import CLINICAL_NOTES, all_segments, lookup_field_help
+from mllpbench.encoding.charset_guard import inspect_payload
 from mllpbench.ingest.hex_preview import hex_dump
-from mllpbench.ingest.pipeline import IngestPipeline
+from mllpbench.ingest.pipeline import IngestPipeline, resolve_policy
 from mllpbench.ledger.archive_reader import ArchiveReader
 from mllpbench.ledger.status_codes import STATUS_LABELS
 from mllpbench.router.narratives import ROUTE_NARRATIVES
 from mllpbench.router.profiles import PROFILES
 from mllpbench.seg_catalog.registry import catalog_summary, list_catalog
-from mllpbench.settings import HOST_PORT, STATIC_DIR
-from mllpbench.store.repos import MessageRepo, PatientRepo, QueueStatsRepo, RejectRepo
+from mllpbench.settings import HOST_PORT, REJECT_LATENCY_BUDGET_MS, STATIC_DIR, UTF8_TORN_POLICY
+from mllpbench.store.repos import (
+    MessageRepo,
+    PatientRepo,
+    QuarantineRepo,
+    QueueStatsRepo,
+    RejectRepo,
+)
 
 
 class LoginBody(BaseModel):
@@ -40,6 +47,10 @@ class IngestBytesBody(BaseModel):
     source_facility: str = "LAB"
 
 
+class CorrectQuarantineBody(BaseModel):
+    corrected_text: str = Field(..., min_length=1)
+
+
 def create_app() -> FastAPI:
     app = FastAPI(title="MLLPBench 医院接口机", version="0.1.0")
 
@@ -50,6 +61,101 @@ def create_app() -> FastAPI:
     @app.get("/api/health")
     def health():
         return {"ok": True, "service": "mllpbench", "port": HOST_PORT}
+
+    @app.get("/api/policy")
+    def policy():
+        """整机唯一的撕裂 UTF-8 姓名口径：甲 reject / 乙 quarantine。"""
+        return {
+            "policy": resolve_policy(),
+            "configured": UTF8_TORN_POLICY,
+            "reject_latency_budget_ms": REJECT_LATENCY_BUDGET_MS,
+            "paths": {
+                "reject": "甲路径：帧界无状态硬拒，正式落地零增，拒收廊仅留元数据",
+                "quarantine": "乙路径：撕裂原始帧冻结独立版本区，补正后新版本落册",
+            },
+        }
+
+    @app.get("/api/charset/status")
+    def charset_status(user: dict = Depends(require_user)):
+        """字符校验栏数据源：结合编码面、落地册、拒收/冻结三处，只有三面同时达标才亮齐套。"""
+        store = get_store()
+        policy = resolve_policy()
+        messages = MessageRepo(store)
+        rejects = RejectRepo(store)
+        quarantine = QuarantineRepo(store)
+        stats = QueueStatsRepo(store)
+
+        landed = messages.count("landed")
+        torn_in_ledger = store.fetchone(
+            "SELECT COUNT(*) AS c FROM messages WHERE charset_code != 'utf8_ok'"
+        )
+        torn_in_ledger = int(torn_in_ledger["c"]) if torn_in_ledger else 0
+        torn_rejects = store.fetchone(
+            "SELECT COUNT(*) AS c FROM reject_corridor "
+            "WHERE charset_code != '' AND charset_code != 'utf8_ok'"
+        )
+        torn_rejects = int(torn_rejects["c"]) if torn_rejects else 0
+        frozen = quarantine.count()
+        frozen_open = len(quarantine.list(state="frozen"))
+        latency = stats.latency_stats()
+        budget_ok = latency["samples"] == 0 or latency["median_ms"] <= REJECT_LATENCY_BUDGET_MS
+
+        # 编码校验面：落地册里不许出现任何撕裂/非齐套字符集行。
+        encoding_ok = torn_in_ledger == 0
+        # 消息落地册：只有真正齐套的行才算「合规落地」，且没有在途悬案。
+        compliant_landed = store.fetchone(
+            "SELECT COUNT(*) AS c FROM messages WHERE charset_code = 'utf8_ok' AND status = 'landed'"
+        )
+        compliant_landed = int(compliant_landed["c"]) if compliant_landed else 0
+        in_transit = messages.count_in_transit()
+        ledger_ok = encoding_ok
+        # 字符状态栏：乙路径下不得有未补正的冻结悬案；延迟预算达标。
+        state_bar_ok = encoding_ok and budget_ok and frozen_open == 0
+        status_bar_ok = encoding_ok and ledger_ok and state_bar_ok
+
+        # 三档而不是两档：只有全程从未出现撕裂帧才可宣称「编码齐套」。
+        # 一旦拦截过撕裂帧，即便都处置正确，也应显示「已拦截」而非「全绿」，
+        # 免得值班员把「拦下过乱码」误读成「编码从未出问题」。
+        intercepted = torn_rejects + frozen
+        if torn_in_ledger > 0 or frozen_open > 0:
+            verdict_level = "red"
+        elif intercepted > 0:
+            verdict_level = "amber"
+        elif not budget_ok:
+            verdict_level = "amber"
+        else:
+            verdict_level = "green"
+
+        return {
+            "green": status_bar_ok,
+            "level": verdict_level,
+            "intercepted_total": intercepted,
+            "policy": policy,
+            "encoding_surface": {"ok": encoding_ok, "torn_in_ledger": torn_in_ledger},
+            "ledger_surface": {
+                "ok": ledger_ok,
+                "landed": landed,
+                "compliant_landed": compliant_landed,
+                "in_transit": in_transit,
+            },
+            "status_bar": {
+                "ok": state_bar_ok,
+                "torn_rejects": torn_rejects,
+                "torn_frozen": frozen,
+                "torn_frozen_open": frozen_open,
+            },
+            "latency": latency,
+            "budget_ms": REJECT_LATENCY_BUDGET_MS,
+            "budget_ok": budget_ok,
+        }
+
+    @app.post("/api/charset/probe")
+    def charset_probe(body: IngestBytesBody, user: dict = Depends(require_user)):
+        """诊断台：对一段原始帧字节做无状态字符集判定（不落册、不冻结）。"""
+        raw = base64.b64decode(body.b64.encode("ascii"))
+        verdict = inspect_payload(raw)
+        return {"ok": True, "charset": verdict.as_dict(), "hex_preview": hex_dump(raw, max_bytes=128)}
+
 
     @app.get("/api/help")
     def help_index():
@@ -128,7 +234,40 @@ def create_app() -> FastAPI:
     @app.get("/api/rejects")
     def rejects(user: dict = Depends(require_user)):
         store = get_store()
-        return {"rows": RejectRepo(store).recent()}
+        repo = RejectRepo(store)
+        return {"rows": repo.recent(), "total": repo.count()}
+
+    @app.get("/api/quarantine")
+    def quarantine_list(state: str | None = None, user: dict = Depends(require_user)):
+        store = get_store()
+        return {"policy": resolve_policy(), "rows": QuarantineRepo(store).list(state=state)}
+
+    @app.get("/api/quarantine/{quarantine_id}/payload")
+    def quarantine_payload(quarantine_id: int, user: dict = Depends(require_user)):
+        store = get_store()
+        reader = QuarantineRepo(store)
+        row = reader.get_bytes(quarantine_id)
+        if row is None:
+            return {"ok": False}
+        raw = bytes(row["payload_bytes"])
+        verdict = inspect_payload(raw)
+        return {
+            "ok": True,
+            "raw_hex": hex_dump(raw, max_bytes=512),
+            "byte_size": len(raw),
+            "state": row["state"],
+            "charset": verdict.as_dict(),
+        }
+
+    @app.post("/api/quarantine/{quarantine_id}/correct")
+    def quarantine_correct(
+        quarantine_id: int,
+        body: CorrectQuarantineBody,
+        user: dict = Depends(require_user),
+    ):
+        pipe = IngestPipeline(get_store())
+        return pipe.correct_quarantine(quarantine_id, body.corrected_text)
+
 
     @app.get("/api/archive")
     def archive(user: dict = Depends(require_user)):

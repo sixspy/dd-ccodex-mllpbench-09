@@ -23,6 +23,11 @@ class LandingBook:
         route_profile: str,
         status: str = IN_TRANSIT,
         issues_json: str = "[]",
+        charset_code: str = "utf8_ok",
+        charset_ok: bool = True,
+        char_count: int | None = None,
+        revision: int = 1,
+        parent_id: int | None = None,
     ) -> int:
         now = datetime.now(timezone.utc).isoformat()
         return self.messages.insert(
@@ -34,6 +39,11 @@ class LandingBook:
                 "status": status,
                 "issues_json": issues_json,
                 "byte_size": len(payload_text.encode("utf-8")),
+                "charset_code": charset_code,
+                "charset_ok": charset_ok,
+                "char_count": char_count,
+                "revision": revision,
+                "parent_id": parent_id,
                 "created_at": now,
                 "updated_at": now,
             }

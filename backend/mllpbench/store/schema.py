@@ -34,6 +34,11 @@ CREATE TABLE IF NOT EXISTS messages (
     status TEXT NOT NULL,
     issues_json TEXT NOT NULL DEFAULT '[]',
     byte_size INTEGER NOT NULL DEFAULT 0,
+    charset_code TEXT NOT NULL DEFAULT 'utf8_ok',
+    charset_ok INTEGER NOT NULL DEFAULT 1,
+    char_count INTEGER,
+    revision INTEGER NOT NULL DEFAULT 1,
+    parent_id INTEGER,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
@@ -46,8 +51,30 @@ CREATE TABLE IF NOT EXISTS reject_corridor (
     control_id TEXT NOT NULL,
     reason TEXT NOT NULL,
     detail TEXT NOT NULL DEFAULT '',
+    charset_code TEXT NOT NULL DEFAULT '',
+    byte_size INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL
 );
+
+-- 乙路径专用：撕裂原始帧按字节冻结在此，绝不与正式落地册同表。
+CREATE TABLE IF NOT EXISTS torn_quarantine (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    control_id TEXT NOT NULL,
+    version INTEGER NOT NULL DEFAULT 1,
+    payload_bytes BLOB NOT NULL,
+    byte_size INTEGER NOT NULL,
+    charset_code TEXT NOT NULL,
+    error_offset INTEGER,
+    torn_bytes INTEGER NOT NULL DEFAULT 0,
+    expected_bytes INTEGER NOT NULL DEFAULT 0,
+    reason TEXT NOT NULL DEFAULT '',
+    state TEXT NOT NULL DEFAULT 'frozen',
+    revision_of INTEGER,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_quarantine_control ON torn_quarantine(control_id);
 
 CREATE TABLE IF NOT EXISTS archive_ledger (
     id INTEGER PRIMARY KEY AUTOINCREMENT,

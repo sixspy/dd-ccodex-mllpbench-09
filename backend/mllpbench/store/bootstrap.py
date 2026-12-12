@@ -13,6 +13,40 @@ from mllpbench.store.sqlite_store import SqliteStore
 def apply_schema(store: SqliteStore) -> None:
     store.connect().executescript(SCHEMA_SQL)
     store.connect().commit()
+    migrate_schema(store)
+
+
+# 旧库缺列时按此表补齐（CREATE TABLE IF NOT EXISTS 不会给已存在的表加列）。
+_MESSAGE_COLUMNS = {
+    "charset_code": "TEXT NOT NULL DEFAULT 'utf8_ok'",
+    "charset_ok": "INTEGER NOT NULL DEFAULT 1",
+    "char_count": "INTEGER",
+    "revision": "INTEGER NOT NULL DEFAULT 1",
+    "parent_id": "INTEGER",
+}
+_REJECT_COLUMNS = {
+    "charset_code": "TEXT NOT NULL DEFAULT ''",
+    "byte_size": "INTEGER NOT NULL DEFAULT 0",
+}
+_QUEUE_COLUMNS: dict[str, str] = {}
+
+
+def _existing_columns(store: SqliteStore, table: str) -> set[str]:
+    rows = store.fetchall(f"PRAGMA table_info({table})")
+    return {str(row["name"]) for row in rows}
+
+
+def _add_missing(store: SqliteStore, table: str, columns: dict[str, str]) -> None:
+    have = _existing_columns(store, table)
+    for name, decl in columns.items():
+        if name not in have:
+            store.execute(f"ALTER TABLE {table} ADD COLUMN {name} {decl}")
+
+
+def migrate_schema(store: SqliteStore) -> None:
+    _add_missing(store, "messages", _MESSAGE_COLUMNS)
+    _add_missing(store, "reject_corridor", _REJECT_COLUMNS)
+    _add_missing(store, "queue_stats", _QUEUE_COLUMNS)
 
 
 def seed_operators(store: SqliteStore) -> None:

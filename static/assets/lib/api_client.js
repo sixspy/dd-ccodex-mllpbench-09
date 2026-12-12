@@ -47,6 +47,30 @@
     rejects: function () {
       return request("/api/rejects");
     },
+    charsetStatus: function () {
+      return request("/api/charset/status");
+    },
+    policy: function () {
+      return request("/api/policy");
+    },
+    quarantine: function () {
+      return request("/api/quarantine");
+    },
+    quarantinePayload: function (id) {
+      return request("/api/quarantine/" + id + "/payload");
+    },
+    correctQuarantine: function (id, correctedText) {
+      return request("/api/quarantine/" + id + "/correct", {
+        method: "POST",
+        body: JSON.stringify({ corrected_text: correctedText }),
+      });
+    },
+    probeCharset: function (b64) {
+      return request("/api/charset/probe", {
+        method: "POST",
+        body: JSON.stringify({ b64: b64 }),
+      });
+    },
     queueStats: function () {
       return request("/api/queue/stats");
     },
@@ -58,6 +82,12 @@
     },
     ingestSample: function () {
       return request("/api/ingest/sample_oru", { method: "POST", body: "{}" });
+    },
+    ingestBytes: function (b64, facility) {
+      return request("/api/ingest/bytes", {
+        method: "POST",
+        body: JSON.stringify({ b64: b64, source_facility: facility || "LAB" }),
+      });
     },
     archive: function () {
       return request("/api/archive");

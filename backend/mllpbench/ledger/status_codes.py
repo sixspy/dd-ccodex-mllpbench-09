@@ -9,6 +9,7 @@ ARCHIVED = "archived"
 ACKED = "acked"
 NACKED = "nacked"
 BATCH_PENDING = "batch_pending"
+QUARANTINED = "quarantined"
 
 STATUS_LABELS = {
     IN_TRANSIT: "在途",
@@ -18,4 +19,5 @@ STATUS_LABELS = {
     ACKED: "已签收",
     NACKED: "拒签",
     BATCH_PENDING: "批暂存",
+    QUARANTINED: "撕裂冻结",
 }
