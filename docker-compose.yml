@@ -1,0 +1,13 @@
+services:
+  mllpbench:
+    build: .
+    ports:
+      - "15434:15426"
+    environment:
+      MLLPBENCH_DB: /data/mllpbench.sqlite
+      MLLPBENCH_FIXTURES: /app/fixtures
+      PYTHONPATH: /app/backend
+    volumes:
+      - mllpbench_data:/data
+volumes:
+  mllpbench_data:

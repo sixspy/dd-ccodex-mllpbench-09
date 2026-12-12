@@ -1,0 +1,6 @@
+[
+  {"patient_id": "P10001", "display_name": "张三", "ward": "3东"},
+  {"patient_id": "P10002", "display_name": "李四", "ward": "5西"},
+  {"patient_id": "P10003", "display_name": "王五", "ward": "ICU"},
+  {"patient_id": "P20001", "display_name": "赵六", "ward": "门诊"}
+]

@@ -1,0 +1,14 @@
+[
+  {
+    "control_id": "ARC9001",
+    "message_type": "ORU^R01",
+    "file": "hl7_samples/oru_archive_01.hl7",
+    "archived_at": "2025-10-01T08:00:00+00:00"
+  },
+  {
+    "control_id": "ARC9002",
+    "message_type": "ADT^A01",
+    "file": "hl7_samples/adt_archive_01.hl7",
+    "archived_at": "2025-10-02T09:30:00+00:00"
+  }
+]
